@@ -1,0 +1,96 @@
+name: Update China constellation TLE
+
+on:
+  workflow_dispatch:
+
+  schedule:
+    # UTC时间，每6小时运行一次
+    - cron: "17 */6 * * *"
+
+permissions:
+  contents: write
+
+jobs:
+  update-tle:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Download and filter TLE
+        run: |
+          python scripts/update_tle.py
+
+      - name: Validate output
+        run: |
+          test -s china-constellations.tle
+
+          python - <<'PY'
+          from pathlib import Path
+
+          lines = [
+              line.rstrip("\n")
+              for line in Path(
+                  "china-constellations.tle"
+              ).read_text(
+                  encoding="utf-8"
+              ).splitlines()
+              if line.strip()
+          ]
+
+          if len(lines) % 3:
+              raise SystemExit(
+                  "Invalid three-line TLE catalog"
+              )
+
+          for index in range(
+              0,
+              len(lines),
+              3,
+          ):
+              name = lines[index]
+              line1 = lines[index + 1]
+              line2 = lines[index + 2]
+
+              if not line1.startswith("1 "):
+                  raise SystemExit(
+                      f"Invalid Line 1: {name}"
+                  )
+
+              if not line2.startswith("2 "):
+                  raise SystemExit(
+                      f"Invalid Line 2: {name}"
+                  )
+
+          print(
+              f"Validated {len(lines) // 3} records"
+          )
+          PY
+
+      - name: Commit current TLE
+        run: |
+          git config \
+            user.name \
+            "tle-updater"
+
+          git config \
+            user.email \
+            "tle-updater@users.noreply.github.com"
+
+          git add china-constellations.tle
+
+          if git diff --cached --quiet; then
+            echo "No TLE changes"
+            exit 0
+          fi
+
+          git commit \
+            -m "Update constellation TLE"
+
+          git push
